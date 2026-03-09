@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulation: Der Zerteilungsgrad</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #0f172a; color: white; display: flex; flex-direction: column; height: 100vh; }
+        #canvas-container { flex-grow: 1; position: relative; min-height: 0; width: 100%; cursor: grab; }
+        #canvas-container:active { cursor: grabbing; }
+        
+        .panel { background: rgba(30, 41, 59, 0.85); border-radius: 15px; padding: 20px; border: 1px solid rgba(255,255,255,0.1); }
+        
+        input[type=range] { -webkit-appearance: none; width: 100%; background: transparent; }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 32px; width: 32px; border-radius: 50%; background: #3b82f6; cursor: pointer; margin-top: -11px; box-shadow: 0 0 10px rgba(59, 130, 246, 0.6); border: 2px solid white;}
+        input[type=range]::-webkit-slider-runnable-track { width: 100%; height: 10px; cursor: pointer; background: #475569; border-radius: 5px; }
+        input[type=range]:focus { outline: none; }
+        input[type=range]:disabled::-webkit-slider-thumb { background: #64748b; cursor: not-allowed; }
+        input[type=range]:disabled::-webkit-slider-runnable-track { cursor: not-allowed; }
+        
+        button { transition: all 0.2s; }
+        button:hover:not(:disabled) { transform: translateY(-2px); }
+        button:active:not(:disabled) { transform: translateY(0); }
+        button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+    </style>
+    <!-- Import Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <!-- Header -->
+    <div class="bg-slate-800 text-center p-3 sm:p-4 shadow-md z-10 shrink-0 border-b border-slate-700 flex flex-col sm:flex-row justify-center items-center gap-4 relative">
+        <div>
+            <h1 class="text-2xl sm:text-3xl font-bold mb-1 text-white">Modellversuch: Der Zerteilungsgrad</h1>
+            <p class="text-sm sm:text-base text-gray-300">Untersuche die Volumina und Oberflächen der Würfelmodelle.</p>
+        </div>
+        <div class="sm:absolute sm:right-4 flex flex-col gap-2">
+            <button id="btn-compare" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 px-4 rounded-lg shadow-lg text-sm border border-indigo-400">
+                ⚖️ Brenn-Vergleich: a) vs. d)
+            </button>
+        </div>
+    </div>
+
+    <!-- 3D Canvas Area -->
+    <div id="canvas-container"></div>
+
+    <!-- Bottom Area: Controls & Stats (Hidden in 2D Mode) -->
+    <div id="bottom-ui-panel" class="bg-slate-900 shadow-[0_-10px_20px_rgba(0,0,0,0.3)] z-10 shrink-0 border-t border-slate-700 max-h-[55vh] overflow-y-auto transition-all">
+        <div class="max-w-7xl mx-auto p-4 flex flex-col md:flex-row gap-4 justify-between items-stretch">
+            
+            <!-- Left: Controls -->
+            <div class="panel w-full md:w-1/2 flex flex-col justify-center shadow-lg relative">
+                
+                <div id="compare-overlay" class="absolute inset-0 z-20 bg-slate-800/90 backdrop-blur-sm rounded-xl flex flex-col justify-center items-center p-6 text-center hidden border border-indigo-500/50">
+                    <h3 class="text-xl font-bold text-indigo-300 mb-2">Brenn-Vergleich Aktiv</h3>
+                    <p class="text-slate-300 mb-4 text-sm">Klicke auf Entzünden, um die Reaktionsgeschwindigkeiten zu messen!</p>
+                </div>
+
+                <div id="single-controls">
+                    <h2 class="text-xl font-semibold mb-4 border-b border-gray-600 pb-2">1. Zerteilen</h2>
+                    <div class="mb-6">
+                        <label for="split-slider" class="block mb-2 text-sm font-medium">Zerteilungsgrad (a bis d aus dem AB):</label>
+                        <div class="flex justify-between text-xs text-gray-400 px-2 mb-1 font-bold">
+                            <span>a) Kompakt</span>
+                            <span>b)</span>
+                            <span>c)</span>
+                            <span>d) Fein</span>
+                        </div>
+                        <input type="range" id="split-slider" min="0" max="3" value="0" step="1" class="w-full">
+                    </div>
+                </div>
+                
+                <h2 class="text-xl font-semibold mb-3 border-b border-gray-600 pb-2 mt-2 z-30">2. Reaktionstest</h2>
+                <div class="flex gap-3 z-30">
+                    <button id="btn-ignite" class="flex-1 bg-gradient-to-r from-orange-500 to-red-600 text-white font-bold py-3 px-4 rounded-lg shadow-lg hover:from-orange-400 hover:to-red-500 flex items-center justify-center gap-2 text-lg">
+                        🔥 Entzünden!
+                    </button>
+                    <button id="btn-reset" class="bg-gray-700 text-white py-3 px-4 rounded-lg hover:bg-gray-600 hidden font-bold">
+                        ↻ Zurücksetzen
+                    </button>
+                </div>
+            </div>
+
+            <!-- Right: Data for the Worksheet -->
+            <div class="panel w-full md:w-1/2 flex flex-col justify-start shadow-lg">
+                <h2 class="text-xl font-semibold mb-4 border-b border-gray-600 pb-2">Messdaten fürs AB</h2>
+                
+                <div id="stats-container" class="grid grid-cols-1 gap-3 mb-2">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-gray-800/50 p-3 rounded-lg border border-blue-900/50 gap-1">
+                        <span class="text-gray-300 text-sm">Anzahl der Würfel:</span>
+                        <span id="stat-count" class="text-base sm:text-lg font-mono text-blue-300 self-end sm:self-auto">1</span>
+                    </div>
+
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-gray-800/50 p-3 rounded-lg border border-gray-700 gap-1">
+                        <span class="text-gray-300 text-sm">Kantenlänge je Würfel:</span>
+                        <span id="stat-edge" class="text-base sm:text-lg font-mono text-gray-300 self-end sm:self-auto">10 cm</span>
+                    </div>
+
+                    <div class="flex flex-col bg-gray-800/80 p-3 rounded-lg border border-green-900/70 shadow-inner gap-1">
+                        <span class="text-gray-200 text-sm font-semibold">Gesamte Oberfläche:</span>
+                        <span id="stat-area" class="text-sm sm:text-base font-mono text-green-400 self-end tracking-wider">6 &middot; (10 &middot; 10) &middot; 1 = 600 cm&sup2;</span>
+                    </div>
+                </div>
+
+                <div id="reaction-result" class="mt-4 p-3 bg-slate-800 border border-slate-600 rounded-lg hidden transition-all">
+                    <div id="single-timer-view" class="flex justify-between items-center mb-2">
+                        <span class="text-slate-300 font-bold">⏱️ Verbrennungszeit:</span>
+                        <span id="timer-display" class="text-2xl font-mono text-yellow-400 font-bold">0.00 s</span>
+                    </div>
+                    <div id="compare-timer-view" class="hidden flex-col gap-2 mb-2">
+                        <div class="flex justify-between items-center bg-slate-700/50 p-2 rounded">
+                            <span class="text-slate-300">⏱️ Zeit für (a):</span>
+                            <span id="timer-a" class="text-xl font-mono text-yellow-400 font-bold">0.00 s</span>
+                        </div>
+                        <div class="flex justify-between items-center bg-slate-700/50 p-2 rounded border border-indigo-500/30">
+                            <span class="text-slate-300">⏱️ Zeit für (d):</span>
+                            <span id="timer-d" class="text-xl font-mono text-yellow-400 font-bold">0.00 s</span>
+                        </div>
+                    </div>
+                    <p id="reaction-text" class="text-center font-bold text-red-400 text-sm sm:text-base mt-2 pt-2 border-t border-slate-600"></p>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // --- Setup Three.js Scene ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0f172a);
+        
+        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 150);
+        camera.position.set(4, 3, 6);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+
+        // --- Lighting ---
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+        dirLight.position.set(5, 10, 7);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        const fillLight = new THREE.DirectionalLight(0x90b0d0, 0.5);
+        fillLight.position.set(-5, 3, -5);
+        scene.add(fillLight);
+
+        // --- Materials ---
+        const normalMaterial = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7, metalness: 0.1, side: THREE.DoubleSide });
+        const burnMaterial = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff4500, emissiveIntensity: 1, roughness: 0.9 });
+        const ashMaterial = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 1.0 });
+
+        // --- Game State & Data ---
+        let cubeGroup = new THREE.Group();
+        scene.add(cubeGroup);
+        let cubes = [];
+        
+        let currentLevel = 0;
+        let isCompareMode = false;
+        let isBurning = false;
+        
+        // Split Animation States (Normal 3D Mode)
+        let isSplitting = false;
+        let splitTime = 0;
+
+        const burnDurations = [8.0, 4.0, 2.0, 0.5]; 
+        let timers = { main: { time: 0 }, 0: { time: 0 }, 3: { time: 0 } };
+
+        const clock = new THREE.Clock();
+        const BASE_SIZE = 2;
+        
+        // --- Logic: Create Cubes (3D Mode) ---
+        function createCubeBatch(level, offsetX) {
+            const divisions = Math.pow(2, level);
+            const subCubeSize = BASE_SIZE / divisions;
+            const geometry = new THREE.BoxGeometry(subCubeSize, subCubeSize, subCubeSize);
+
+            for (let x = 0; x < divisions; x++) {
+                for (let y = 0; y < divisions; y++) {
+                    for (let z = 0; z < divisions; z++) {
+                        const mesh = new THREE.Mesh(geometry, normalMaterial.clone());
+                        mesh.castShadow = true;
+                        mesh.receiveShadow = true;
+                        
+                        // Startposition ist perfekt kompakt am Ursprung (vor der Animation)
+                        const startX = (x * subCubeSize) - (BASE_SIZE / 2 - subCubeSize / 2) + offsetX;
+                        const startY = (y * subCubeSize) - (BASE_SIZE / 2 - subCubeSize / 2);
+                        const startZ = (z * subCubeSize) - (BASE_SIZE / 2 - subCubeSize / 2);
+                        mesh.position.set(startX, startY, startZ);
+                        
+                        mesh.userData = { 
+                            level: level, gridX: x, gridY: y, gridZ: z,
+                            divisions: divisions, subCubeSize: subCubeSize, offsetX: offsetX,
+                            burnProgress: 0, burnSpeed: 1.0 / burnDurations[level]
+                        };
+                        
+                        cubeGroup.add(mesh);
+                        cubes.push(mesh);
+                    }
+                }
+            }
+        }
+
+        function refreshScene() {
+            while(cubeGroup.children.length > 0){ cubeGroup.remove(cubeGroup.children[0]); }
+            cubes = [];
+            isBurning = false;
+
+            if (isCompareMode) {
+                createCubeBatch(0, -1.5);
+                createCubeBatch(3, 1.5);
+                camera.position.set(0, 4, 8);
+                controls.target.set(0, 0, 0);
+            } else {
+                createCubeBatch(currentLevel, 0);
+                camera.position.set(4, 3, 6);
+                controls.target.set(0, 0, 0);
+                updateUI(currentLevel);
+                
+                // Triggere die sequenzielle Schnittanimation neu
+                isSplitting = true;
+                splitTime = 0;
+            }
+        }
+
+        // --- Logic: Update UI Texts ---
+        function updateUI(level) {
+            const divisions = Math.pow(2, level);
+            if (level === 0) {
+                document.getElementById('stat-count').innerHTML = '1';
+                document.getElementById('stat-edge').innerHTML = '10 cm';
+                document.getElementById('stat-area').innerHTML = '6 &middot; (10 &middot; 10) &middot; 1 = <span class="font-bold text-white">600 cm&sup2;</span>';
+            } else {
+                document.getElementById('stat-count').innerHTML = `${divisions} &middot; ${divisions} &middot; ${divisions} = <span class="font-bold text-white">?</span>`;
+                let edgeResult = (10 / divisions).toString().replace('.', ',');
+                document.getElementById('stat-edge').innerHTML = `10 : ${divisions} = <span class="font-bold text-white">${edgeResult} cm</span>`;
+                document.getElementById('stat-area').innerHTML = `6 &middot; (${edgeResult} &middot; ${edgeResult}) &middot; <span class="font-bold text-yellow-400 bg-yellow-900/40 px-1 rounded">?</span> = <span class="font-bold text-white">? cm&sup2;</span>`;
+            }
+        }
+
+        // --- Particles ---
+        const particlesGeometry = new THREE.BufferGeometry();
+        const particlesCount = 800;
+        const posArray = new Float32Array(particlesCount * 3);
+        for(let i = 0; i < particlesCount * 3; i++) { posArray[i] = (Math.random() - 0.5) * 4; }
+        particlesGeometry.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+        const particlesMaterial = new THREE.PointsMaterial({ size: 0.05, color: 0xffaa00, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending });
+        const particlesMesh = new THREE.Points(particlesGeometry, particlesMaterial);
+        particlesMesh.visible = false;
+        scene.add(particlesMesh);
+
+        // --- UI Interactions ---
+        document.getElementById('split-slider').addEventListener('input', (e) => {
+            currentLevel = parseInt(e.target.value);
+            refreshScene();
+        });
+
+        document.getElementById('btn-compare').addEventListener('click', () => {
+            isCompareMode = !isCompareMode;
+            const btn = document.getElementById('btn-compare');
+            if (isCompareMode) {
+                btn.innerHTML = '❌ Vergleich beenden';
+                btn.classList.replace('bg-indigo-600', 'bg-red-600');
+                btn.classList.replace('hover:bg-indigo-500', 'hover:bg-red-500');
+                document.getElementById('compare-overlay').classList.remove('hidden');
+                document.getElementById('stats-container').classList.add('opacity-30', 'pointer-events-none');
+                document.getElementById('single-timer-view').classList.add('hidden');
+                document.getElementById('compare-timer-view').classList.remove('hidden');
+                document.getElementById('compare-timer-view').classList.add('flex');
+            } else {
+                btn.innerHTML = '⚖️ Brenn-Vergleich: a) vs. d)';
+                btn.classList.replace('bg-red-600', 'bg-indigo-600');
+                btn.classList.replace('hover:bg-red-500', 'hover:bg-indigo-500');
+                document.getElementById('compare-overlay').classList.add('hidden');
+                document.getElementById('stats-container').classList.remove('opacity-30', 'pointer-events-none');
+                document.getElementById('single-timer-view').classList.remove('hidden');
+                document.getElementById('compare-timer-view').classList.add('hidden');
+                document.getElementById('compare-timer-view').classList.remove('flex');
+            }
+            document.getElementById('btn-reset').click(); 
+        });
+
+        document.getElementById('btn-ignite').addEventListener('click', () => {
+            isBurning = true;
+            document.getElementById('split-slider').disabled = true;
+            document.getElementById('btn-ignite').disabled = true;
+            document.getElementById('btn-compare').disabled = true;
+            document.getElementById('btn-reset').classList.remove('hidden');
+            document.getElementById('reaction-result').classList.remove('hidden');
+            particlesMesh.visible = true;
+
+            timers = { main: { time: 0 }, 0: { time: 0 }, 3: { time: 0 } };
+            document.getElementById('timer-display').innerText = "0.00 s";
+            document.getElementById('timer-a').innerText = "0.00 s";
+            document.getElementById('timer-d').innerText = "0.00 s";
+
+            cubes.forEach(c => c.material = burnMaterial.clone());
+        });
+
+        document.getElementById('btn-reset').addEventListener('click', () => {
+            isBurning = false;
+            document.getElementById('split-slider').disabled = false;
+            document.getElementById('btn-ignite').disabled = false;
+            document.getElementById('btn-compare').disabled = false;
+            document.getElementById('btn-reset').classList.add('hidden');
+            document.getElementById('reaction-result').classList.add('hidden');
+            particlesMesh.visible = false;
+            refreshScene();
+        });
+
+        // Initialize
+        refreshScene();
+
+        // --- Animation Loop ---
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            const delta = clock.getDelta();
+
+            // Particles
+            if(particlesMesh.visible) {
+                particlesMesh.rotation.y += 0.01;
+                const pos = particlesMesh.geometry.attributes.position.array;
+                for(let i=1; i<particlesCount*3; i+=3) {
+                    pos[i] += 0.03;
+                    if(pos[i] > 4) pos[i] = -2;
+                }
+                particlesMesh.geometry.attributes.position.needsUpdate = true;
+            }
+
+            // Normaler 3D Modus (inklusive Verbrennung & sequenziellem Zerteilen)
+            // Fortschritt der Schnittanimation (1 Sekunde Gesamtdauer)
+            if (isSplitting) {
+                splitTime += delta; 
+                if (splitTime > 1.0) isSplitting = false;
+            }
+            
+            const currentSplit = isSplitting ? splitTime : 1.0;
+            
+            // Nacheinander auslösen: X (0-0.33), Y (0.33-0.66), Z (0.66-1.0)
+            let pX = Math.min(1.0, Math.max(0, currentSplit * 3.0));
+            let pY = Math.min(1.0, Math.max(0, currentSplit * 3.0 - 1.0));
+            let pZ = Math.min(1.0, Math.max(0, currentSplit * 3.0 - 2.0));
+
+            cubes.forEach(cube => {
+                const u = cube.userData;
+                
+                // Verbrennungs-Effekt
+                if (isBurning && u.burnProgress < 1.0) {
+                    u.burnProgress += u.burnSpeed * delta;
+                    if (u.burnProgress > 1.0) u.burnProgress = 1.0;
+                    const intensity = Math.max(0, 1 - (u.burnProgress * 1.5));
+                    const scale = 1.0 - (u.burnProgress * 0.8);
+                    cube.scale.set(scale, scale, scale);
+                    cube.material.emissiveIntensity = intensity;
+                    if(u.burnProgress > 0.8) cube.material = ashMaterial;
+                }
+
+                // Räumliches Zerteilen anwenden
+                const gap = u.level === 0 ? 0 : 0.05 + (u.level * 0.02);
+                const gapX = gap * pX;
+                const gapY = gap * pY;
+                const gapZ = gap * pZ;
+
+                const cx = (u.gridX * (u.subCubeSize + gapX)) - ((BASE_SIZE + gapX * (u.divisions - 1)) / 2 - (u.subCubeSize / 2)) + u.offsetX;
+                const cy = (u.gridY * (u.subCubeSize + gapY)) - ((BASE_SIZE + gapY * (u.divisions - 1)) / 2 - (u.subCubeSize / 2));
+                const cz = (u.gridZ * (u.subCubeSize + gapZ)) - ((BASE_SIZE + gapZ * (u.divisions - 1)) / 2 - (u.subCubeSize / 2));
+
+                cube.position.set(cx, cy, cz);
+            });
+
+            // Update Timer
+            if (isBurning) {
+                let doneAll = true, done0 = true, done3 = true;
+                cubes.forEach(c => {
+                    if (c.userData.burnProgress < 1.0) {
+                        doneAll = false;
+                        if (c.userData.level === 0) done0 = false;
+                        if (c.userData.level === 3) done3 = false;
+                    }
+                });
+
+                if (!isCompareMode && !doneAll) {
+                    timers.main.time += delta;
+                    document.getElementById('timer-display').innerText = timers.main.time.toFixed(2) + " s";
+                } else if (isCompareMode) {
+                    if (!done0) { timers[0].time += delta; document.getElementById('timer-a').innerText = timers[0].time.toFixed(2) + " s"; }
+                    if (!done3) { timers[3].time += delta; document.getElementById('timer-d').innerText = timers[3].time.toFixed(2) + " s"; }
+                }
+                if (doneAll) particlesMesh.visible = false;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
